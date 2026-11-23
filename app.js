@@ -552,6 +552,12 @@ function etichettaTipo(t, s) {
   return ({ palestra: 'Palestra', corsa: 'Corsa', nuoto: 'Nuoto', bici: 'Bici', misto: 'Misto' })[t] || 'Allenamento';
 }
 
+// Durata stimata dal coach: "~85'" e, a seduta avviata, l'ora di fine prevista.
+function fineprevista(s, inizio) {
+  if (!s || !s.durata_stimata_min || !inizio) return '';
+  const f = new Date(new Date(inizio).getTime() + s.durata_stimata_min * 60000);
+  return f.getHours() + ':' + String(f.getMinutes()).padStart(2, '0');
+}
 function vFisico() { return vSezione('fisico'); }
 function vSezione(sez) {
   const s = sedutaCorrente(sez);
@@ -568,6 +574,7 @@ function vSezione(sez) {
       <div class="stats">
         <div class="stat"><b>${fatti}/${att.esercizi.length}</b><span>Esercizi</span></div>
         <div class="stat"><b id="clock-seduta">0:00</b><span>Tempo</span></div>
+        ${att.durata_stimata_min ? `<div class="stat"><b>${esc(att.durata_stimata_min)}'</b><span>Stimata · fine ${esc(fineprevista(att, S.corrente.inizio))}</span></div>` : ''}
       </div>
       <a class="btn primary" href="#/seduta">Riprendi la seduta</a>
     </div>`;
@@ -586,7 +593,7 @@ function vSezione(sez) {
       <h2>${esc(s.titolo)}</h2>
       <div class="stats">
         ${nApnee ? `<div class="stat"><b>${nApnee}</b><span>Apnee</span></div>` : `<div class="stat"><b>${s.esercizi.length}</b><span>Esercizi</span></div>`}
-        ${s.durata_stimata_min ? `<div class="stat"><b>${esc(s.durata_stimata_min)}'</b><span>Durata</span></div>` : ''}
+        ${s.durata_stimata_min ? `<div class="stat"><b>${esc(s.durata_stimata_min)}'</b><span>Durata stimata</span></div>` : ''}
         ${s.sforzo_max != null ? `<div class="stat"><b>${esc(s.sforzo_max)}</b><span>Sforzo max</span></div>` : ''}
       </div>
       ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}
@@ -688,6 +695,7 @@ function vAnteprima(id) {
   <div class="topbar"><span class="tb-left">${HOME_BTN}${indietro(sez)}</span></div>
   <div class="eyebrow">${esc(etichettaTipo(s.tipo, s))}${s.data ? ' · ' + esc(dataIt(s.data)) : ''}</div>
   <h1>${esc(s.titolo)}</h1>
+  ${s.durata_stimata_min ? `<p class="muted" style="margin:-4px 0 10px">⏱ Durata stimata ${esc(s.durata_stimata_min)}'${questa ? ' · fine prevista ' + esc(fineprevista(s, S.corrente.inizio)) : ''}</p>` : ''}
   ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}
   <ul class="exlist">${items}</ul>
   <div class="stack" style="margin-top:16px">
@@ -715,6 +723,7 @@ function vSeduta() {
   <div class="topbar"><span class="tb-left">${HOME_BTN}${indietro(sez)}</span><span class="pill" id="clock-seduta">0:00</span></div>
   <div class="eyebrow">${esc(etichettaTipo(s.tipo, s))}</div>
   <h1>${esc(s.titolo)}</h1>
+  ${s.durata_stimata_min ? `<p class="muted" style="margin:-4px 0 10px">⏱ Durata stimata ${esc(s.durata_stimata_min)}' · fine prevista ${esc(fineprevista(s, c.inizio))}</p>` : ''}
   ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}
   <ul class="exlist">${items}</ul>
   <div class="stack" style="margin-top:16px">

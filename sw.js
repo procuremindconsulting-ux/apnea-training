@@ -9,7 +9,7 @@
  *
  * Per forzare l'aggiornamento di tutti i telefoni basta cambiare VERSION.
  */
-const VERSION = 'v14';
+const VERSION = 'v15';
 const CACHE = `mr9-${VERSION}`;
 
 const PRECACHE = [
