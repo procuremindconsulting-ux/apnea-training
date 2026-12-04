@@ -380,6 +380,23 @@ function intIndietro() {
   T.inizioFase = Date.now(); T.elapsedPausa = 0; ultimoSecondo = null; annunciaFase(); render();
 }
 
+/* cronometro delle voci a tempo dei circuiti (plank ecc.): indipendente dal recupero tra i giri */
+let CR = null; // { exId, k, durata, fine, ultimo }
+function crRestante() { return CR ? Math.max(0, (CR.fine - Date.now()) / 1000) : 0; }
+function crAvvia(exId, k, sec) {
+  audio();
+  if (CR && CR.exId === exId && CR.k === k) { CR = null; render(); return; } // ferma
+  CR = { exId, k, durata: sec, fine: Date.now() + sec * 1000, ultimo: null };
+  segnaleConto(); parla('Via'); render();
+}
+setInterval(() => {
+  if (!CR) return;
+  const r = crRestante(), sec = Math.ceil(r);
+  if (sec !== CR.ultimo) { if (sec <= 3 && sec > 0) segnaleConto(); CR.ultimo = sec; }
+  const b = document.querySelector(`.vcrono[data-vk="${CR.k}"]`);
+  if (r <= 0) { CR = null; segnaleFine(); parla('Stop'); render(); return; }
+  if (b) b.textContent = '■ ' + fmt(sec);
+}, 200);
 setInterval(tick, 200);
 function tick() {
   if (!T.tipo) return;
@@ -420,6 +437,15 @@ function prossimoDa(i) { const s = sedutaAttiva(); return s && i + 1 < s.eserciz
 function sedutaAttiva() { return S.corrente ? trovaSeduta(S.corrente.sedutaId) : null; }
 
 /* ---------- serie: azioni ---------- */
+// Secondi di lavoro di un esercizio o di una voce di circuito: lavoro_s, oppure un tempo scritto nelle ripetizioni ("30\"", "40 secondi", "1'").
+function lav(v) {
+  if (!v) return 0;
+  if (v.lavoro_s) return Number(v.lavoro_s) || 0;
+  const t = String(v.ripetizioni == null ? '' : v.ripetizioni).toLowerCase();
+  let m = t.match(/(\d+)\s*(?:"|''|s\b|sec|secondi)/); if (m) return parseInt(m[1], 10);
+  m = t.match(/(\d+)\s*(?:'|min|minut)/); if (m) return parseInt(m[1], 10) * 60;
+  return 0;
+}
 function serieTotali(ex) { return ex.tipo === 'circuito' ? (ex.giri || 1) : (ex.serie || 1); }
 function ripTarget(ex) { const n = parseInt(ex.ripetizioni, 10); return Number.isFinite(n) && String(ex.ripetizioni).trim() === String(n) ? n : ''; }
 function tapSerie(ex) {
@@ -429,7 +455,7 @@ function tapSerie(ex) {
   if ((T.tipo === 'rec') && T.exId === ex.id) { fermaTimer(); render(); return; } // salta recupero
   if (T.tipo === 'lavoro' && T.exId === ex.id) return; // lavoro in corso
   if (log.serie.length >= tot) return;
-  if (ex.lavoro_s && ex.tipo === 'serie') { avviaLavoro(ex.id, ex.lavoro_s); segnaleConto(); log.stato = 'in_corso'; salva(); render(); return; }
+  if (lav(ex) && ex.tipo === 'serie') { avviaLavoro(ex.id, lav(ex)); segnaleConto(); log.stato = 'in_corso'; salva(); render(); return; }
   registraSerie(ex);
 }
 function fineLavoro(exId) {
@@ -442,7 +468,7 @@ function registraSerie(ex, daLavoro) {
   const prec = log.serie[log.serie.length - 1] || {};
   const voce = { n: log.serie.length + 1 };
   if (ex.tipo === 'serie') {
-    if (ex.lavoro_s) voce.secondi = ex.lavoro_s; else voce.rip = prec.rip != null && prec.rip !== '' ? prec.rip : ripTarget(ex);
+    if (lav(ex)) voce.secondi = lav(ex); else voce.rip = prec.rip != null && prec.rip !== '' ? prec.rip : ripTarget(ex);
     voce.carico = prec.carico || '';
     if (ex.rir != null || ex.rpe != null) voce.rir = prec.rir != null ? prec.rir : '';
   }
@@ -672,7 +698,7 @@ function riassuntoEs(ex) {
     return `${f.length} fasi${tot ? ' · ' + fmtBreve(tot) : ''}`;
   }
   if (ex.tipo === 'circuito') return `${ex.giri} giri · ${(ex.voci || []).length} esercizi`;
-  const parti = [`${ex.serie} × ${ex.lavoro_s ? fmtBreve(ex.lavoro_s) : esc(ex.ripetizioni || '?')}`];
+  const parti = [`${ex.serie} × ${lav(ex) ? fmtBreve(lav(ex)) : esc(ex.ripetizioni || '?')}`];
   if (ex.carico) parti.push(esc(ex.carico));
   if (ex.rir != null) parti.push(`riserva ${esc(ex.rir)}`);
   if (ex.recupero_s) parti.push(`rec ${fmtBreve(ex.recupero_s)}`);
@@ -741,14 +767,6 @@ function azioniUscita(s) {
   </div>`;
 }
 
-function vMedia(ex) {
-  const src = ex.immagine || `img/esercizi/${encodeURIComponent(ex.id)}.webp`;
-  return `<div class="media" data-media>
-    <img src="${esc(src)}" alt="${esc(ex.nome)}" onerror="this.remove(); this.parentNode && (this.parentNode.dataset.vuoto='1');" hidden onload="this.hidden=false; this.parentNode.querySelector('.ph').remove();">
-    <span class="ph">🏋️<br>Immagine dell'esercizio<br><span class="small">in arrivo</span></span>
-  </div>`;
-}
-
 function vEsercizio(i) {
   const s = sedutaAttiva();
   if (!s) return vFisico();
@@ -761,7 +779,6 @@ function vEsercizio(i) {
     <span class="pill" id="clock-seduta">0:00</span>
   </div>`;
   const testa = `
-  ${ex.tipo === 'serie' || ex.tipo === 'circuito' ? vMedia(ex) : ''}
   <h1 style="margin-bottom:6px">${esc(ex.nome)}</h1>
   ${ex.condizione ? `<div class="note" style="border-color:var(--warn)">⚠ ${esc(ex.condizione)}</div>` : ''}
   ${ex.note ? `<div class="note">${esc(ex.note)}</div>` : ''}`;
@@ -807,13 +824,19 @@ function vSerie(ex, ultimo) {
   const fatte = log.serie.length;
   const chips = [];
   if (ex.tipo === 'circuito') chips.push(`<span class="chip"><b>${ex.giri}</b> giri</span>`);
-  else chips.push(`<span class="chip"><b>${ex.serie}</b> × ${ex.lavoro_s ? fmtBreve(ex.lavoro_s) : esc(ex.ripetizioni || '?')}</span>`);
+  else chips.push(`<span class="chip"><b>${ex.serie}</b> × ${lav(ex) ? fmtBreve(lav(ex)) : esc(ex.ripetizioni || '?')}</span>`);
   if (ex.carico) chips.push(`<span class="chip">${esc(ex.carico)}</span>`);
   if (ex.rir != null) chips.push(`<span class="chip"><b>${esc(ex.rir)}</b> rip. in riserva</span>`);
   if (ex.rpe != null) chips.push(`<span class="chip">Fatica <b>${esc(ex.rpe)}</b>/10</span>`);
   if (ex.tempo) chips.push(`<span class="chip">Tempo ${esc(ex.tempo)}</span>`);
   if (ex.recupero_s) chips.push(`<span class="chip">Recupero <b>${fmtBreve(ex.recupero_s)}</b></span>`);
-  const voci = ex.tipo === 'circuito' && ex.voci ? `<ul class="phases" style="margin:0 0 14px">${ex.voci.map((v) => `<li><span class="pc i-medio"></span>${esc(v.nome)}<span class="pd">${v.lavoro_s ? fmtBreve(v.lavoro_s) : esc(v.ripetizioni || '')}</span></li>`).join('')}</ul>` : '';
+  const voci = ex.tipo === 'circuito' && ex.voci ? `<ul class="phases voci" style="margin:0 0 14px">${ex.voci.map((v, k) => {
+    const sec = lav(v);
+    const desc = v.lavoro_s ? fmtBreve(v.lavoro_s) + (v.ripetizioni ? ' · ' + esc(v.ripetizioni) : '') : esc(v.ripetizioni || '');
+    return `<li><span class="pc i-medio"></span><span class="vn">${esc(v.nome)}${v.note ? `<span class="small muted vnote">${esc(v.note)}</span>` : ''}</span>${sec
+      ? `<button class="vcrono${CR && CR.exId === ex.id && CR.k === k ? ' on' : ''}" data-vk="${k}" data-sec="${sec}" aria-label="Cronometro ${esc(v.nome)}">${CR && CR.exId === ex.id && CR.k === k ? '■ ' + fmt(Math.ceil(crRestante())) : '▶ ' + fmtBreve(sec)}</button>`
+      : `<span class="pd">${desc}</span>`}</li>`;
+  }).join('')}</ul>${ex.voci.some((v) => lav(v)) ? '<p class="small muted" style="margin:-8px 2px 14px">Tocca ▶ per il conto alla rovescia (bip negli ultimi 3", segnale alla fine). Tocca ■ per fermarlo.</p>' : ''}` : '';
   const dots = Array.from({ length: tot }, (_, k) => `<div class="setdot ${k < fatte ? 'done' : k === fatte ? 'on' : ''}"></div>`).join('');
   const parola = ex.tipo === 'circuito' ? 'Giro' : 'Serie';
 
@@ -826,16 +849,16 @@ function vSerie(ex, ultimo) {
     stato = 'Completato ✓'; tempo = ultimo ? 'Fine' : 'Avanti'; hint = ultimo ? 'Tocca per chiudere la seduta' : 'Tocca per l\u2019esercizio successivo'; cls = 'tap ready next';
   } else {
     stato = `${parola} ${fatte + 1} di ${tot}`;
-    tempo = ex.lavoro_s ? fmt(ex.lavoro_s) : 'Fatto';
-    hint = ex.lavoro_s ? 'Tocca per partire' : (ex.recupero_s ? `Tocca a fine ${parola.toLowerCase()}: parte il recupero` : `Tocca a fine ${parola.toLowerCase()}`);
+    tempo = lav(ex) ? fmt(lav(ex)) : 'Fatto';
+    hint = lav(ex) ? 'Tocca per partire' : (ex.recupero_s ? `Tocca a fine ${parola.toLowerCase()}: parte il recupero` : `Tocca a fine ${parola.toLowerCase()}`);
     cls += ' ready';
   }
   const tabella = ex.tipo === 'serie' && log.serie.length ? `
   <table class="setlog">
-    <tr><th>#</th>${ex.lavoro_s ? '<th>Secondi</th>' : '<th>Rip.</th>'}<th>Carico</th>${ex.rir != null || ex.rpe != null ? `<th>${ex.rpe != null ? 'Fatica' : 'Riserva'}</th>` : ''}</tr>
+    <tr><th>#</th>${lav(ex) ? '<th>Secondi</th>' : '<th>Rip.</th>'}<th>Carico</th>${ex.rir != null || ex.rpe != null ? `<th>${ex.rpe != null ? 'Fatica' : 'Riserva'}</th>` : ''}</tr>
     ${log.serie.map((v, k) => `<tr>
       <td class="sn">${k + 1}</td>
-      ${ex.lavoro_s ? `<td><input inputmode="numeric" data-k="${k}" data-f="secondi" value="${esc(v.secondi)}"></td>` : `<td><input inputmode="numeric" data-k="${k}" data-f="rip" value="${esc(v.rip)}"></td>`}
+      ${lav(ex) ? `<td><input inputmode="numeric" data-k="${k}" data-f="secondi" value="${esc(v.secondi)}"></td>` : `<td><input inputmode="numeric" data-k="${k}" data-f="rip" value="${esc(v.rip)}"></td>`}
       <td><input inputmode="decimal" data-k="${k}" data-f="carico" value="${esc(v.carico)}" placeholder="kg"></td>
       ${ex.rir != null || ex.rpe != null ? `<td><input inputmode="numeric" data-k="${k}" data-f="rir" value="${esc(v.rir)}"></td>` : ''}
     </tr>`).join('')}
@@ -1160,6 +1183,7 @@ function collega(pag, parti) {
     const s = sedutaAttiva(); if (!s) return;
     const i = parseInt(parti[1], 10) || 0; const ex = s.esercizi[i]; if (!ex) return;
     const log = logEs(ex.id);
+    document.querySelectorAll('.vcrono').forEach((b) => b.addEventListener('click', () => crAvvia(ex.id, parseInt(b.dataset.vk, 10), parseInt(b.dataset.sec, 10))));
     if (ex.tipo === 'intervalli' || ex.tipo === 'apnee') {
       on('phasebox', () => {
         audio();
