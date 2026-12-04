@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-INCLUDI=(index.html app.css app.js manifest.webmanifest sw.js icons pwa alimentazione esempi img)
+INCLUDI=(index.html app.css app.js manifest.webmanifest sw.js icons pwa alimentazione peso esempi img)
 
 rm -rf sito
 mkdir -p sito

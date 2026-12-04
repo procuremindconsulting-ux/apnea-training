@@ -487,23 +487,25 @@ function render() {
     case 'regista': html = vRegista(parti[1] ? decodeURIComponent(parti[1]) : ''); break;
     case 'apnea': html = vSezione('apnea'); break;
     case 'mentale': html = vSezione('mentale'); break;
+    case 'peso': html = window.Mr9Peso ? '<div id="peso-root"></div>' : vHome(); break;
     case 'alimentazione': html = window.Mr9Alimentazione ? '<div id="ali-root"></div>' : vPresto('cibo', 'Alimentazione', 'Diario dei pasti, idratazione e note sul peso.'); break;
     default: html = vHome();
   }
-  if (paginaModulo && paginaModulo !== pag && window.Mr9Alimentazione && window.Mr9Alimentazione.unmount) { try { window.Mr9Alimentazione.unmount(); } catch (e) {} }
+  if (paginaModulo && paginaModulo !== pag) { const mod = { alimentazione: window.Mr9Alimentazione, peso: window.Mr9Peso }[paginaModulo]; if (mod && mod.unmount) { try { mod.unmount(); } catch (e) {} } }
   if (pag !== '' && !html.includes('class="topbar"')) html = `<div class="topbar"><span class="tb-left">${HOME_BTN}</span></div>` + html;
   app.innerHTML = html;
   if (h !== ultimaPagina) { window.scrollTo(0, 0); ultimaPagina = h; }
   document.body.classList.toggle('focus', focus);
   const sez = sezPagina(pag, parti);
   document.body.dataset.sez = sez || '';
-  const tab = pag === '' ? 'home' : (sez || (['carica', 'collega'].includes(pag) ? 'fisico' : pag === 'regista' ? 'home' : pag));
+  const tab = pag === '' ? 'home' : sez === 'corpo' ? 'alimentazione' : (sez || (['carica', 'collega'].includes(pag) ? 'fisico' : pag === 'regista' ? 'home' : pag));
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   collega(pag, parti);
   const att = sedutaAttiva();
   if (att && att.sottofondo) sottofondoPrepara(att, ['seduta', 'es', 'fine'].includes(pag)); else if (YT_S.box) sottofondoChiudi();
   paginaModulo = null;
   if (pag === 'alimentazione' && window.Mr9Alimentazione) { paginaModulo = pag; try { window.Mr9Alimentazione.mount($('#ali-root'), { percorso: parti.slice(1) }); } catch (e) { console.error(e); } }
+  if (pag === 'peso' && window.Mr9Peso) { paginaModulo = pag; try { window.Mr9Peso.mount($('#peso-root')); } catch (e) { console.error(e); } }
   tick();
 }
 
@@ -511,6 +513,7 @@ function render() {
 function sezPagina(pag, parti) {
   if (SEZIONI[pag]) return pag;
   if (pag === 'sicurezza') return 'apnea';
+  if (pag === 'peso') return 'corpo';
   if (['seduta', 'es', 'fine'].includes(pag)) { const s = sedutaAttiva(); return s ? sezDi(s) : 'fisico'; }
   if (pag === 'vedi') { const s = trovaSeduta(decodeURIComponent(parti[1] || '')); return s ? sezDi(s) : 'fisico'; }
   if (pag === 'esito') { const h = S.storico[parseInt(parti[1], 10)]; return h ? sezEsito(h.esito) : 'fisico'; }
@@ -542,8 +545,16 @@ function vHome() {
     <a class="tile apnea" href="#/apnea"><span class="tbadge">${esc(statoFisico('apnea'))}</span><div><div class="tname">Apnea</div><div class="tsub">Statica e dinamica</div></div></a>
     <a class="tile mentale" href="#/mentale"><span class="tbadge">${esc(statoFisico('mentale'))}</span><div><div class="tname">Mentale</div><div class="tsub">Sedute guidate</div></div></a>
     <a class="tile cibo big ${window.Mr9Alimentazione ? '' : 'soon'}" href="#/alimentazione" style="min-height:120px"><span class="tbadge">${window.Mr9Alimentazione ? 'Oggi' : 'Presto'}</span><div><div class="tname">Alimentazione</div><div class="tsub">Diario</div></div></a>
+    ${window.Mr9Peso ? `<a class="tile corpo big" href="#/peso" style="min-height:96px"><span class="tbadge">${esc(statoPeso())}</span><div><div class="tname">Peso e calorie</div><div class="tsub">Pesate, andamento e resoconto di Kate</div></div></a>` : ''}
     <a class="tile regista big" href="#/regista" style="min-height:96px"><span class="tbadge">${esc(statoMessaggi())}</span><div><div class="tname">Messaggio al regista</div><div class="tsub">Allenamento, cibo, dispensa, spesa: detta e lui smista</div></div></a>
   </div>`;
+}
+
+function statoPeso() {
+  const u = window.Mr9Peso && window.Mr9Peso.ultima();
+  if (!u) return 'Inserisci il peso';
+  const gg = Math.round((Date.now() - new Date(u.data + 'T12:00:00')) / 864e5);
+  return `${u.kg.toFixed(1).replace('.', ',')} kg · ${gg <= 0 ? 'oggi' : gg === 1 ? 'ieri' : gg + ' giorni fa'}`;
 }
 
 function etichettaTipo(t, s) {
