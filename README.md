@@ -23,7 +23,7 @@ Il formato dei dati è in [docs/FORMATO.md](docs/FORMATO.md). Piani, istruzioni 
 
 - `index.html`, `app.css`, `app.js`: l'app, senza dipendenze né build.
 - `esempi/scheda-esempio.json`: scheda di prova (Fisico → Collega il coach → Caricare una scheda a mano → Opzioni → Carica una scheda di esempio).
-- `img/esercizi/<id>.webp`: immagini degli esercizi (in arrivo); l'app le trova dall'`id` dell'esercizio.
+- Le schede non mostrano immagini degli esercizi (tolte il 04/12/2026: non si caricavano). Gli esercizi a tempo (`lavoro_s`) hanno il cronometro, anche dentro i circuiti.
 - Sul telefono restano la seduta in corso e lo storico (localStorage); sedute ed esiti condivisi stanno nel repository privato `apnea-training-database`.
 
 ## Provarla in locale
