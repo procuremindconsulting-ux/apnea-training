@@ -9,7 +9,7 @@
  *
  * Per forzare l'aggiornamento di tutti i telefoni basta cambiare VERSION.
  */
-const VERSION = 'v16';
+const VERSION = 'v17';
 const CACHE = `mr9-${VERSION}`;
 
 const PRECACHE = [
@@ -20,6 +20,8 @@ const PRECACHE = [
   './alimentazione/ali.css',
   './alimentazione/ali-dati.js',
   './alimentazione/ali.js',
+  './peso/peso.css',
+  './peso/peso.js',
   './manifest.webmanifest',
   './pwa/pwa.js',
   './pwa/pwa.css',
