@@ -26,14 +26,14 @@ L'app mostra sempre e solo la prima seduta non ancora confermata. Le altre resta
 | `titolo` | sì | es. `"Forza – Lunedì completa"` |
 | `tipo` | no | `palestra`, `corsa`, `nuoto`, `bici`, `misto` (pagina Fisico), `apnea` (pagina Apnea, vedi *Sedute di apnea*), `mentale` (pagina Mentale, vedi *Sedute mentali*) |
 | `data` | no | data prevista `AAAA-MM-GG` |
-| `durata_stimata_min` | no | minuti |
+| `durata_stimata_min` | no (sì per palestra, corsa, nuoto e bici) | minuti: durata reale prevista dal riscaldamento alla fine. L'app la mostra nella scheda, nell'anteprima e durante la seduta (con l'ora di fine prevista). Papa Swolio e Kilian la calcolano come dicono le loro istruzioni |
 | `note` | no | indicazioni generali, mostrate prima di iniziare |
 | `esercizi` | sì | elenco di esercizi (vedi sotto) |
 | `domande` | no | domande di fine seduta; se assenti l'app usa 3 domande standard |
 
 ### Esercizio: quattro tipi (il quarto, `apnee`, è descritto in *Sedute di apnea*)
 
-Campi comuni: `id` (consigliato, serve anche per l'immagine), `nome`, `tipo`, `note`, `condizione` (avviso mostrato in giallo, es. "Solo se il dolore è al massimo 2/10"), `immagine` (URL; se manca l'app cerca `img/esercizi/<id>.webp`).
+Campi comuni: `id` (consigliato, stabile: serve a confrontare gli esiti), `nome`, `tipo`, `note`, `condizione` (avviso mostrato in giallo, es. "Solo se il dolore è al massimo 2/10"). Dal 04/12/2026 l'app non mostra più immagini degli esercizi: il campo `immagine` viene ignorato.
 
 **`serie`**: serie e ripetizioni con recupero a tocco.
 
@@ -44,7 +44,7 @@ Campi comuni: `id` (consigliato, serve anche per l'immagine), `nome`, `tipo`, `n
 ```
 
 - `ripetizioni` può essere un numero o un testo (`"10 per gamba"`).
-- Per gli esercizi a tempo (plank, isometrie) si usa `lavoro_s` al posto di `ripetizioni`: il tocco avvia il conto alla rovescia del lavoro, poi parte da solo il recupero.
+- Per gli esercizi a tempo (plank, isometrie, hollow hold, wall sit…) si usa **sempre** `lavoro_s` (secondi) al posto di `ripetizioni`: il tocco avvia il conto alla rovescia del lavoro, poi parte da solo il recupero. Se il lavoro è per lato, scrivilo in `note` ("per lato"): Gabriele riparte il conto per il secondo lato. Come rete di sicurezza l'app riconosce anche un tempo scritto nelle ripetizioni (`"30\""`, `"40 secondi"`, `"1'"`), ma va usato `lavoro_s`.
 - `rir` oppure `rpe` (facoltativi): se presenti, l'app chiede di registrarli per ogni serie.
 - `recupero_dopo_s` (facoltativo): recupero dopo l'ultima serie, prima dell'esercizio successivo.
 
@@ -54,6 +54,8 @@ Campi comuni: `id` (consigliato, serve anche per l'immagine), `nome`, `tipo`, `n
 { "id": "core", "nome": "Core", "tipo": "circuito", "giri": 3, "recupero_s": 60,
   "voci": [ { "nome": "Plank", "lavoro_s": 40 }, { "nome": "Dead bug", "ripetizioni": "8 per lato" } ] }
 ```
+
+- Nelle `voci` del circuito, una voce con `lavoro_s` ha accanto il suo **cronometro** (▶ 0:40): il tocco fa partire il conto alla rovescia, con bip negli ultimi 3" e segnale alla fine; un secondo tocco lo ferma. È indipendente dal recupero tra un giro e l'altro. `note` di una voce (es. "per lato") compare sotto il nome.
 
 **`intervalli`**: interval timer preconfigurato (corsa, bici, nuoto, riscaldamenti a tempo).
 
@@ -190,4 +192,4 @@ L'app scarta dalla coda le sedute che hanno già un esito, quindi una seduta con
 
 Incolla questo testo nelle istruzioni del progetto "Mr. 9 Minutes" (o all'inizio delle chat "Allenamento fisico" e "Allenamento aerobico"):
 
-> Quando ti mando un messaggio che inizia con "ESITO SEDUTA dall'app Mr. 9 Training", contiene un JSON `mr9-esito-v1` con quello che ho fatto davvero. Analizzalo, confrontalo con il piano, adatta le sedute successive e rispondimi con un breve commento più un unico blocco JSON nel formato `mr9-scheda-v1` (specifica: docs/FORMATO.md del repository apnea-training). Metti nel JSON la prossima seduta, o le prossime della settimana in ordine: l'app mi mostra solo la prima e le altre una alla volta. Per ogni esercizio usa `serie`, `circuito` o `intervalli`, con i recuperi in secondi (`recupero_s`) e, per i lavori a tempo, le fasi con `durata_s`. Usa per ogni esercizio un `id` stabile (es. `squat`, `stacco-rumeno`), così l'app ritrova la sua immagine. Aggiungi `domande` di fine seduta quando ti servono dati specifici (FC, dolori, segnali di fatica).
+> Quando ti mando un messaggio che inizia con "ESITO SEDUTA dall'app Mr. 9 Training", contiene un JSON `mr9-esito-v1` con quello che ho fatto davvero. Analizzalo, confrontalo con il piano, adatta le sedute successive e rispondimi con un breve commento più un unico blocco JSON nel formato `mr9-scheda-v1` (specifica: docs/FORMATO.md del repository apnea-training). Metti nel JSON la prossima seduta, o le prossime della settimana in ordine: l'app mi mostra solo la prima e le altre una alla volta. Per ogni esercizio usa `serie`, `circuito` o `intervalli`, con i recuperi in secondi (`recupero_s`) e, per i lavori a tempo, le fasi con `durata_s`. Usa per ogni esercizio un `id` stabile (es. `squat`, `stacco-rumeno`). Per gli esercizi a tempo (plank, isometrie) usa `lavoro_s` in secondi, anche dentro le voci dei circuiti: l'app mostra il cronometro. Aggiungi `domande` di fine seduta quando ti servono dati specifici (FC, dolori, segnali di fatica).
