@@ -137,8 +137,40 @@ function vocIt() {
   return vocItaliana;
 }
 try { speechSynthesis.addEventListener('voiceschanged', () => { vocItaliana = null; vocIt(); }); } catch (e) {}
+// Voce neurale pre-registrata (Kokoro): l'automazione del repo dati crea voce/<id-seduta>/indice.json
+// e un mp3 per ogni testo "guida". Se l'audio della fase c'è lo suona, altrimenti usa la voce del telefono.
+const VG = { id: null, tentato: 0, buf: new Map(), src: null };
+async function preparaVoce(seduta) {
+  if (!seduta || seduta.tipo !== 'mentale' || !collegato()) return;
+  if (VG.id === seduta.id && (VG.buf.size || Date.now() - VG.tentato < 60000)) return;
+  VG.id = seduta.id; VG.tentato = Date.now(); VG.buf = new Map();
+  try {
+    const t = await leggiRemoto(`voce/${seduta.id}/indice.json`); if (!t) return;
+    const a = audio(); if (!a) return;
+    for (const v of JSON.parse(t).voci || []) {
+      const r = await gh(`/contents/voce/${encodeURIComponent(seduta.id)}/${encodeURIComponent(v.file)}?ref=${encodeURIComponent(S.github.branch || 'main')}`, { headers: { Accept: 'application/vnd.github.raw+json' } });
+      if (!r.ok) continue;
+      const ab = await r.arrayBuffer();
+      const b = await new Promise((ok, ko) => a.decodeAudioData(ab, ok, ko));
+      if (VG.id === seduta.id) VG.buf.set(String(v.guida).trim(), b);
+    }
+  } catch (e) {}
+}
+function voceRegistrata(testo) {
+  const b = VG.buf.get(String(testo).trim()); const a = b && audio();
+  if (!a) return false;
+  try {
+    const src = a.createBufferSource(); src.buffer = b; src.connect(a.destination);
+    src.onended = () => { if (VG.src === src) { VG.src = null; sottofondoVolume(80); } };
+    sottofondoVolume(35); VG.src = src; src.start(); return true;
+  } catch (e) { return false; }
+}
 let guidaTurno = 0;
-function guidaStop() { guidaTurno++; try { speechSynthesis.cancel(); } catch (e) {} sottofondoVolume(80); }
+function guidaStop() {
+  guidaTurno++; try { speechSynthesis.cancel(); } catch (e) {}
+  const src = VG.src; VG.src = null; try { if (src) src.stop(); } catch (e) {}
+  sottofondoVolume(80);
+}
 // "Eccoti……… chiudi gli occhi." -> [{t:'Eccoti', pausa:1.85}, {t:'chiudi gli occhi', pausa:0.95}]
 function pezziGuida(testo) {
   const out = [];
@@ -154,6 +186,7 @@ function pezziGuida(testo) {
 function parlaGuida(testo) {
   guidaStop();
   if (!S.voce || !testo) return;
+  if (voceRegistrata(testo)) return;
   const ss = window.speechSynthesis; if (!ss) return;
   const pezzi = pezziGuida(testo); if (!pezzi.length) return;
   const turno = guidaTurno;
@@ -359,7 +392,7 @@ function intStato(ex) {
 function intAvvia(ex) {
   const log = logEs(ex.id);
   if (intAttivo(ex.id)) {
-    if (T.inPausa) { T.inPausa = false; T.inizioFase = Date.now() - T.elapsedPausa * 1000; sottofondoPlay(); try { speechSynthesis.resume(); } catch (e) {} }
+    if (T.inPausa) { T.inPausa = false; T.inizioFase = Date.now() - T.elapsedPausa * 1000; sottofondoPlay(); try { speechSynthesis.resume(); if (actx) actx.resume(); } catch (e) {} }
     return;
   }
   sottofondoPlay();
@@ -390,7 +423,7 @@ function registraApnea(log, k, f, sec, completa) {
 function intPausa() {
   if (T.tipo !== 'int' || T.inPausa) return;
   T.elapsedPausa = (Date.now() - T.inizioFase) / 1000; T.inPausa = true;
-  sottofondoPausa(); try { speechSynthesis.pause(); } catch (e) {}
+  sottofondoPausa(); try { speechSynthesis.pause(); if (VG.src && actx) actx.suspend(); } catch (e) {}
 }
 function intElapsed() { return T.inPausa ? T.elapsedPausa : (Date.now() - T.inizioFase) / 1000; }
 function intAvanti(ex, auto) {
@@ -944,9 +977,10 @@ function vIntervalli(ex, ultimo) {
   else if (!f.durata_s) azione = 'Tocca quando hai finito questa fase';
   else azione = 'Tocca per mettere in pausa';
   const conGuida = fasi.some((x) => x.guida);
+  if (conGuida && S.corrente) preparaVoce(trovaSeduta(S.corrente.sedutaId));
   return `
   <div class="presc"><span class="chip"><b>${fasi.length}</b> fasi</span>${totale ? `<span class="chip">Totale <b>${fmtBreve(totale)}</b></span>` : ''}
-    ${conGuida ? `<button type="button" class="chip" id="b-voce">${S.voce ? '🔊 Voce guida' : '🔇 Voce spenta'}</button>` : ''}</div>
+    ${conGuida ? `<button type="button" class="chip" id="b-voce">${S.voce ? (VG.buf.size ? '🔊 Voce guida HD' : '🔊 Voce guida') : '🔇 Voce spenta'}</button>` : ''}</div>
   <div class="phasebox tap i-${finito ? 'facile' : f.intensita}" id="phasebox" role="button">
     <div class="pinfo" id="pinfo">${finito ? 'Completato' : `Fase ${idx + 1} di ${fasi.length}${f.giro ? ' · ' + esc(f.giro) : ''}`}</div>
     <div class="pname" id="pname">${finito ? 'Fatto!' : esc(f.nome)}</div>
@@ -1463,6 +1497,7 @@ function sincronizza(forza) {
           if (att) nuove.unshift(att);
         }
         S.coda = nuove; S.noteCoach = note;
+        preparaVoce(S.corrente ? trovaSeduta(S.corrente.sedutaId) : sedutaCorrente('mentale'));
         if (!S.corrente) {
           const nuova = Object.keys(SEZIONI).find((k) => sedutaCorrente(k) && sedutaCorrente(k).id !== prima[k]);
           if (nuova) toast({ apnea: 'Nuova seduta di apnea da Dave', mentale: 'Nuova seduta mentale da Gus' }[nuova] || 'Nuova seduta dal coach');
