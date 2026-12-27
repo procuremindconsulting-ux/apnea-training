@@ -90,7 +90,7 @@ function trovaSeduta(id) { return S.coda.find((s) => s.id === id) || null; }
 let actx;
 function audio() {
   if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
-  if (actx.state === 'suspended') actx.resume();
+  if (actx.state !== 'running') { try { actx.resume().catch(() => {}); } catch (e) {} } // anche 'interrupted' (iOS, dopo una chiamata o un'altra app)
   return actx;
 }
 function beep(freq = 880, dur = 0.12, vol = 0.25) {
@@ -102,6 +102,11 @@ function beep(freq = 880, dur = 0.12, vol = 0.25) {
   o.start(t); o.stop(t + dur + 0.02);
 }
 function segnaleFine() { beep(660, 0.15); setTimeout(() => beep(990, 0.35), 180); vibra([200, 80, 200]); }
+// Fine del recupero: tre note forti e la voce, ben distinguibili dal bip della serie anche in palestra.
+function segnaleFineRecupero(testo) {
+  beep(880, 0.2, 0.6); setTimeout(() => beep(880, 0.2, 0.6), 260); setTimeout(() => beep(1320, 0.6, 0.6), 520);
+  vibra([300, 120, 300, 120, 500]); setTimeout(() => { if (T.tipo !== 'lavoro' && !CR) parla(testo); }, 1100);
+}
 function segnaleConto() { beep(880, 0.08, 0.18); }
 // Voce (italiano) per le tabelle di apnea: il telefono resta sul bordo vasca, non serve guardarlo.
 function parla(testo) {
@@ -297,7 +302,8 @@ function dueTocchi(b, testoConferma, fn) {
 
 /* ---------- timer (uno solo attivo alla volta) ---------- */
 const T = { tipo: null };
-// tipo 'rec' | 'lavoro' : { exId, fine, durata }
+// tipo 'rec' : { exId, fine, durata }
+// tipo 'lavoro' : { exId, fine, durata, passi, passo } (passi: vedi passiLavoro)
 // tipo 'int' : { exId, fasi, idx, inizioFase, accumulato, inPausa, elapsedPausa }
 let ultimoSecondo = null;
 function fermaTimer() { T.tipo = null; ultimoSecondo = null; }
@@ -307,8 +313,9 @@ function avviaRecupero(exId, sec) {
   Object.assign(T, { tipo: 'rec', exId, durata: sec, fine: Date.now() + sec * 1000 });
   ultimoSecondo = null;
 }
-function avviaLavoro(exId, sec) {
-  Object.assign(T, { tipo: 'lavoro', exId, durata: sec, fine: Date.now() + sec * 1000 });
+function avviaLavoro(exId, passi) {
+  const sec = passi[0].sec;
+  Object.assign(T, { tipo: 'lavoro', exId, passi, passo: 0, durata: sec, fine: Date.now() + sec * 1000 });
   ultimoSecondo = null;
 }
 function restante() { return Math.max(0, (T.fine - Date.now()) / 1000); }
@@ -381,12 +388,13 @@ function intIndietro() {
 }
 
 /* cronometro delle voci a tempo dei circuiti (plank ecc.): indipendente dal recupero tra i giri */
-let CR = null; // { exId, k, durata, fine, ultimo }
+let CR = null; // { exId, k, passi, passo, fine, ultimo }
 function crRestante() { return CR ? Math.max(0, (CR.fine - Date.now()) / 1000) : 0; }
-function crAvvia(exId, k, sec) {
+function crTesto() { const p = CR.passi[CR.passo]; return `■ ${p.breve ? p.breve + ' ' : ''}${fmt(Math.ceil(crRestante()))}`; }
+function crAvvia(exId, k, passi) {
   audio();
   if (CR && CR.exId === exId && CR.k === k) { CR = null; render(); return; } // ferma
-  CR = { exId, k, durata: sec, fine: Date.now() + sec * 1000, ultimo: null };
+  CR = { exId, k, passi, passo: 0, fine: Date.now() + passi[0].sec * 1000, ultimo: null };
   segnaleConto(); parla('Via'); render();
 }
 setInterval(() => {
@@ -394,8 +402,14 @@ setInterval(() => {
   const r = crRestante(), sec = Math.ceil(r);
   if (sec !== CR.ultimo) { if (sec <= 3 && sec > 0) segnaleConto(); CR.ultimo = sec; }
   const b = document.querySelector(`.vcrono[data-vk="${CR.k}"]`);
-  if (r <= 0) { CR = null; segnaleFine(); parla('Stop'); render(); return; }
-  if (b) b.textContent = '■ ' + fmt(sec);
+  if (r <= 0) {
+    if (CR.passo + 1 < CR.passi.length) {
+      CR.passo += 1; CR.fine = Date.now() + CR.passi[CR.passo].sec * 1000; CR.ultimo = null;
+      annunciaPasso(CR.passi[CR.passo]); render(); return;
+    }
+    CR = null; segnaleFine(); parla('Stop'); render(); return;
+  }
+  if (b) b.textContent = crTesto();
 }, 200);
 setInterval(tick, 200);
 function tick() {
@@ -404,9 +418,13 @@ function tick() {
     const r = restante(), sec = Math.ceil(r);
     if (sec !== ultimoSecondo) { if (sec <= 3 && sec > 0) segnaleConto(); ultimoSecondo = sec; }
     if (r <= 0) {
+      if (T.tipo === 'lavoro' && T.passo + 1 < T.passi.length) {
+        T.passo += 1; T.durata = T.passi[T.passo].sec; T.fine = Date.now() + T.durata * 1000; ultimoSecondo = null;
+        annunciaPasso(T.passi[T.passo]); render(); return;
+      }
       const exId = T.exId, era = T.tipo;
       fermaTimer();
-      if (era === 'lavoro') fineLavoro(exId); else { segnaleFine(); render(); }
+      if (era === 'lavoro') fineLavoro(exId); else { segnaleFineRecupero(fraseFineRecupero(exId)); render(); }
       return;
     }
     aggiornaCerchio(r, T.durata);
@@ -446,6 +464,31 @@ function lav(v) {
   m = t.match(/(\d+)\s*(?:'|min|minut)/); if (m) return parseInt(m[1], 10) * 60;
   return 0;
 }
+// Lavoro "per lato": lavoro_s è il tempo di UN lato. Vale il campo per_lato; senza, si riconoscono
+// le note che iniziano con "per lato" e i tempi scritti come "30\" per lato" (non "20 kg per lato", che è un carico).
+function perLato(v) {
+  if (!v || !lav(v)) return false;
+  if (v.per_lato != null) return !!v.per_lato;
+  return /^\s*(per|ogni) lato\b/i.test(v.note || '') || (!v.lavoro_s && /\b(per|ogni) lato\b/i.test(v.ripetizioni || ''));
+}
+const CAMBIO_LATO_S = 5;
+// I passi del conto alla rovescia: uno solo, oppure primo lato, cambio, secondo lato.
+function passiLavoro(v) {
+  const sec = lav(v);
+  if (!perLato(v)) return [{ sec }];
+  const cambio = v.cambio_s != null ? Number(v.cambio_s) || 0 : CAMBIO_LATO_S;
+  const passi = [{ sec, nome: 'primo lato', breve: '1°' }];
+  if (cambio > 0) passi.push({ sec: cambio, nome: 'cambia lato', breve: 'Cambia', cambio: true });
+  passi.push({ sec, nome: 'secondo lato', breve: '2°', voce: cambio > 0 ? 'Via' : 'Cambia lato' });
+  return passi;
+}
+function annunciaPasso(p) { segnaleFine(); parla(p.cambio ? 'Cambia lato' : p.voce); }
+function fmtLavoro(v) { return fmtBreve(lav(v)) + (perLato(v) ? ' per lato' : ''); }
+function fraseFineRecupero(exId) {
+  const s = sedutaAttiva(); const ex = s && s.esercizi.find((e) => e.id === exId);
+  const n = ex ? logEs(exId).serie.length + 1 : 0;
+  return ex && n <= serieTotali(ex) ? `Recupero finito. ${ex.tipo === 'circuito' ? 'Giro' : 'Serie'} ${n}` : 'Recupero finito';
+}
 function serieTotali(ex) { return ex.tipo === 'circuito' ? (ex.giri || 1) : (ex.serie || 1); }
 function ripTarget(ex) { const n = parseInt(ex.ripetizioni, 10); return Number.isFinite(n) && String(ex.ripetizioni).trim() === String(n) ? n : ''; }
 function tapSerie(ex) {
@@ -455,7 +498,7 @@ function tapSerie(ex) {
   if ((T.tipo === 'rec') && T.exId === ex.id) { fermaTimer(); render(); return; } // salta recupero
   if (T.tipo === 'lavoro' && T.exId === ex.id) return; // lavoro in corso
   if (log.serie.length >= tot) return;
-  if (lav(ex) && ex.tipo === 'serie') { avviaLavoro(ex.id, lav(ex)); segnaleConto(); log.stato = 'in_corso'; salva(); render(); return; }
+  if (lav(ex) && ex.tipo === 'serie') { avviaLavoro(ex.id, passiLavoro(ex)); segnaleConto(); log.stato = 'in_corso'; salva(); render(); return; }
   registraSerie(ex);
 }
 function fineLavoro(exId) {
@@ -709,7 +752,7 @@ function riassuntoEs(ex) {
     return `${f.length} fasi${tot ? ' · ' + fmtBreve(tot) : ''}`;
   }
   if (ex.tipo === 'circuito') return `${ex.giri} giri · ${(ex.voci || []).length} esercizi`;
-  const parti = [`${ex.serie} × ${lav(ex) ? fmtBreve(lav(ex)) : esc(ex.ripetizioni || '?')}`];
+  const parti = [`${ex.serie} × ${lav(ex) ? fmtLavoro(ex) : esc(ex.ripetizioni || '?')}`];
   if (ex.carico) parti.push(esc(ex.carico));
   if (ex.rir != null) parti.push(`riserva ${esc(ex.rir)}`);
   if (ex.recupero_s) parti.push(`rec ${fmtBreve(ex.recupero_s)}`);
@@ -835,7 +878,7 @@ function vSerie(ex, ultimo) {
   const fatte = log.serie.length;
   const chips = [];
   if (ex.tipo === 'circuito') chips.push(`<span class="chip"><b>${ex.giri}</b> giri</span>`);
-  else chips.push(`<span class="chip"><b>${ex.serie}</b> × ${lav(ex) ? fmtBreve(lav(ex)) : esc(ex.ripetizioni || '?')}</span>`);
+  else chips.push(`<span class="chip"><b>${ex.serie}</b> × ${lav(ex) ? fmtLavoro(ex) : esc(ex.ripetizioni || '?')}</span>`);
   if (ex.carico) chips.push(`<span class="chip">${esc(ex.carico)}</span>`);
   if (ex.rir != null) chips.push(`<span class="chip"><b>${esc(ex.rir)}</b> rip. in riserva</span>`);
   if (ex.rpe != null) chips.push(`<span class="chip">Fatica <b>${esc(ex.rpe)}</b>/10</span>`);
@@ -845,9 +888,9 @@ function vSerie(ex, ultimo) {
     const sec = lav(v);
     const desc = v.lavoro_s ? fmtBreve(v.lavoro_s) + (v.ripetizioni ? ' · ' + esc(v.ripetizioni) : '') : esc(v.ripetizioni || '');
     return `<li><span class="pc i-medio"></span><span class="vn">${esc(v.nome)}${v.note ? `<span class="small muted vnote">${esc(v.note)}</span>` : ''}</span>${sec
-      ? `<button class="vcrono${CR && CR.exId === ex.id && CR.k === k ? ' on' : ''}" data-vk="${k}" data-sec="${sec}" aria-label="Cronometro ${esc(v.nome)}">${CR && CR.exId === ex.id && CR.k === k ? '■ ' + fmt(Math.ceil(crRestante())) : '▶ ' + fmtBreve(sec)}</button>`
+      ? `<button class="vcrono${CR && CR.exId === ex.id && CR.k === k ? ' on' : ''}" data-vk="${k}" aria-label="Cronometro ${esc(v.nome)}">${CR && CR.exId === ex.id && CR.k === k ? crTesto() : `▶ ${perLato(v) ? '2 × ' : ''}${fmtBreve(sec)}`}</button>`
       : `<span class="pd">${desc}</span>`}</li>`;
-  }).join('')}</ul>${ex.voci.some((v) => lav(v)) ? '<p class="small muted" style="margin:-8px 2px 14px">Tocca ▶ per il conto alla rovescia (bip negli ultimi 3", segnale alla fine). Tocca ■ per fermarlo.</p>' : ''}` : '';
+  }).join('')}</ul>${ex.voci.some((v) => lav(v)) ? '<p class="small muted" style="margin:-8px 2px 14px">Tocca ▶ per il conto alla rovescia (bip negli ultimi 3", segnale alla fine). Tocca ■ per fermarlo.' + (ex.voci.some(perLato) ? ' Con <b>2 ×</b> fa un lato, ti dice di cambiare e riparte da solo per l’altro.' : '') + '</p>' : ''}` : '';
   const dots = Array.from({ length: tot }, (_, k) => `<div class="setdot ${k < fatte ? 'done' : k === fatte ? 'on' : ''}"></div>`).join('');
   const parola = ex.tipo === 'circuito' ? 'Giro' : 'Serie';
 
@@ -855,7 +898,8 @@ function vSerie(ex, ultimo) {
   if (T.tipo === 'rec' && T.exId === ex.id) {
     stato = fatte >= tot ? 'Recupero' : `Recupero · poi ${parola.toLowerCase()} ${fatte + 1}`; tempo = fmt(Math.ceil(restante())); hint = 'Tocca per saltare';
   } else if (T.tipo === 'lavoro' && T.exId === ex.id) {
-    stato = `${parola} ${fatte + 1} · lavoro`; tempo = fmt(Math.ceil(restante())); hint = 'Tieni duro';
+    const passo = T.passi[T.passo];
+    stato = `${parola} ${fatte + 1} · ${passo.nome || 'lavoro'}`; tempo = fmt(Math.ceil(restante())); hint = passo.cambio ? 'Girati: riparte da solo' : 'Tieni duro';
   } else if (fatte >= tot) {
     stato = 'Completato ✓'; tempo = ultimo ? 'Fine' : 'Avanti'; hint = ultimo ? 'Tocca per chiudere la seduta' : 'Tocca per l\u2019esercizio successivo'; cls = 'tap ready next';
   } else {
@@ -1070,7 +1114,7 @@ function costruisciEsito(s = sedutaAttiva(), c = S.corrente, opz = {}) {
       } else if (ex.tipo === 'circuito') {
         o.prescritto = { giri: ex.giri }; o.giri_fatti = (l.serie || []).length;
       } else {
-        o.prescritto = { serie: ex.serie, ripetizioni: ex.ripetizioni ?? null, lavoro_s: ex.lavoro_s ?? null, carico: ex.carico ?? null, rir: ex.rir ?? null, rpe: ex.rpe ?? null, recupero_s: ex.recupero_s ?? null };
+        o.prescritto = { serie: ex.serie, ripetizioni: ex.ripetizioni ?? null, lavoro_s: ex.lavoro_s ?? null, ...(perLato(ex) ? { per_lato: true } : {}), carico: ex.carico ?? null, rir: ex.rir ?? null, rpe: ex.rpe ?? null, recupero_s: ex.recupero_s ?? null };
         o.serie_eseguite = (l.serie || []).map((v) => { const x = { n: v.n }; ['rip', 'secondi', 'carico', 'rir'].forEach((k) => { if (v[k] !== undefined && v[k] !== '') x[k] = isNaN(Number(v[k])) ? v[k] : Number(v[k]); }); return x; });
       }
       if (l.note) o.note = l.note;
@@ -1194,7 +1238,7 @@ function collega(pag, parti) {
     const s = sedutaAttiva(); if (!s) return;
     const i = parseInt(parti[1], 10) || 0; const ex = s.esercizi[i]; if (!ex) return;
     const log = logEs(ex.id);
-    document.querySelectorAll('.vcrono').forEach((b) => b.addEventListener('click', () => crAvvia(ex.id, parseInt(b.dataset.vk, 10), parseInt(b.dataset.sec, 10))));
+    document.querySelectorAll('.vcrono').forEach((b) => b.addEventListener('click', () => { const k = parseInt(b.dataset.vk, 10); crAvvia(ex.id, k, passiLavoro(ex.voci[k])); }));
     if (ex.tipo === 'intervalli' || ex.tipo === 'apnee') {
       on('phasebox', () => {
         audio();

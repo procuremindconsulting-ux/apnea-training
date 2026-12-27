@@ -44,7 +44,7 @@ Campi comuni: `id` (consigliato, stabile: serve a confrontare gli esiti), `nome`
 ```
 
 - `ripetizioni` può essere un numero o un testo (`"10 per gamba"`).
-- Per gli esercizi a tempo (plank, isometrie, hollow hold, wall sit…) si usa **sempre** `lavoro_s` (secondi) al posto di `ripetizioni`: il tocco avvia il conto alla rovescia del lavoro, poi parte da solo il recupero. Se il lavoro è per lato, scrivilo in `note` ("per lato"): Gabriele riparte il conto per il secondo lato. Come rete di sicurezza l'app riconosce anche un tempo scritto nelle ripetizioni (`"30\""`, `"40 secondi"`, `"1'"`), ma va usato `lavoro_s`.
+- Per gli esercizi a tempo (plank, isometrie, hollow hold, wall sit…) si usa **sempre** `lavoro_s` (secondi) al posto di `ripetizioni`: il tocco avvia il conto alla rovescia del lavoro, poi parte da solo il recupero. **Lavoro per lato** (plank laterale, rematore a un braccio…): `lavoro_s` è il tempo di **un solo lato** e si aggiunge `"per_lato": true`. L'app fa il conto del primo lato, dice "Cambia lato", lascia 5" per girarsi (`cambio_s` per cambiarli, `0` per nessuna pausa) e riparte da sola per il secondo. Una sola voce, non due voci destro/sinistro. Non mettere mai il tempo doppio. Come rete di sicurezza l'app riconosce anche un tempo scritto nelle ripetizioni (`"30\""`, `"40 secondi"`, `"1'"`), ma va usato `lavoro_s`.
 - `rir` oppure `rpe` (facoltativi): se presenti, l'app chiede di registrarli per ogni serie.
 - `recupero_dopo_s` (facoltativo): recupero dopo l'ultima serie, prima dell'esercizio successivo.
 
@@ -52,10 +52,11 @@ Campi comuni: `id` (consigliato, stabile: serve a confrontare gli esiti), `nome`
 
 ```json
 { "id": "core", "nome": "Core", "tipo": "circuito", "giri": 3, "recupero_s": 60,
-  "voci": [ { "nome": "Plank", "lavoro_s": 40 }, { "nome": "Dead bug", "ripetizioni": "8 per lato" } ] }
+  "voci": [ { "nome": "Plank", "lavoro_s": 40 }, { "nome": "Plank laterale", "lavoro_s": 25, "per_lato": true }, { "nome": "Dead bug", "ripetizioni": "8 per lato" } ] }
 ```
 
-- Nelle `voci` del circuito, una voce con `lavoro_s` ha accanto il suo **cronometro** (▶ 0:40): il tocco fa partire il conto alla rovescia, con bip negli ultimi 3" e segnale alla fine; un secondo tocco lo ferma. È indipendente dal recupero tra un giro e l'altro. `note` di una voce (es. "per lato") compare sotto il nome.
+- Nelle `voci` del circuito, una voce con `lavoro_s` ha accanto il suo **cronometro** (▶ 0:40): il tocco fa partire il conto alla rovescia, con bip negli ultimi 3" e segnale alla fine; un secondo tocco lo ferma. È indipendente dal recupero tra un giro e l'altro. Anche le voci accettano `per_lato` e `cambio_s` (▶ 2 × 0:20). `note` di una voce compare sotto il nome.
+- Alla fine di ogni recupero (serie e circuiti) l'app suona tre note forti, vibra e dice "Recupero finito. Serie 2" (o "Giro 2").
 
 **`intervalli`**: interval timer preconfigurato (corsa, bici, nuoto, riscaldamenti a tempo).
 
